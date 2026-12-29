@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+      - run: pytest -q
+      - name: Train the tiny offline bundle
+        run: python scripts/train_pipeline.py --tiny-smoke --no-ablation
+      - name: Build the Docker image
+        run: docker build -t rankforge .
+      - name: Search through the container
+        run: |
+          docker run -d --name rankforge -p 8000:8000 rankforge
+          for i in $(seq 60); do curl -sf localhost:8000/health && break; sleep 2; done
+          curl -sf -X POST localhost:8000/search -H 'content-type: application/json' \
+            -d '{"query": "login crashes on linux", "top_k": 3}' | python -m json.tool
+      - if: failure()
+        run: docker logs rankforge

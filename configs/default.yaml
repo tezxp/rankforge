@@ -1,0 +1,77 @@
+# RankForge default configuration.
+# `tiny_smoke` overrides are merged on top when --tiny-smoke is passed.
+
+seed: 13
+output_dir: artifacts
+
+data:
+  source: synthetic            # synthetic | jsonl | hf
+  jsonl_path: null             # used when source=jsonl; rows: {"query": ..., "positive": ..., "group": optional}
+  jsonl_max_rows: null         # null = read the whole file
+  hf_dataset: sentence-transformers/codesearchnet   # used when source=hf (needs `pip install datasets`)
+  hf_query_field: comment
+  hf_doc_field: code
+  hf_max_rows: 20000
+  n_issues: 1500               # synthetic: number of distinct issues (each = 1 query + N duplicate docs)
+  docs_per_issue: 2
+  test_fraction: 0.2
+  val_fraction: 0.1            # share of the training queries held out to tune the blend weight
+  hard_negatives_per_query: 3
+  bm25_mining_depth: 30        # look at BM25 top-N when mining hard negatives
+
+model:
+  backbone: sentence-transformers/all-MiniLM-L6-v2
+  cross_backbone: cross-encoder/ms-marco-MiniLM-L6-v2   # already trained for reranking
+  max_query_len: 64
+  max_doc_len: 256
+  max_pair_len: 320
+
+bi_encoder:
+  epochs: 2
+  batch_size: 32
+  lr: 2.0e-5
+  temperature: 0.05
+  learnable_temperature: true
+  grad_clip: 1.0
+  amp: true
+
+cross_encoder:
+  head: pretrained             # pretrained = keep the checkpoint's scoring head | pooled = new head
+  loss: listwise               # listwise = rank positive above its negatives | bce = score pairs
+  epochs: 2
+  batch_size: 8                # listwise: queries per batch; bce: pairs per batch
+  lr: 2.0e-5
+  candidates_k: 20             # stage-1 depth used for training and reranking
+  negatives_per_query: 5
+  init_from_bi_encoder: false  # tiny mode sets true (no pretrained checkpoint to start from)
+  grad_clip: 1.0
+  amp: true
+
+eval:
+  rerank_k: 20
+
+serving:
+  precision: int8              # fp32 | int8 for the API
+
+tiny_smoke:
+  data:
+    source: synthetic
+    n_issues: 1200
+  model:
+    backbone: tiny
+    cross_backbone: tiny
+    max_query_len: 24
+    max_doc_len: 64
+    max_pair_len: 88
+  bi_encoder:
+    epochs: 8
+    batch_size: 64
+    lr: 1.0e-3
+  cross_encoder:
+    head: pooled
+    loss: bce
+    negatives_per_query: 4
+    epochs: 8
+    batch_size: 64
+    lr: 3.0e-4
+    init_from_bi_encoder: true
